@@ -46,3 +46,29 @@ test('no protected routes are needed to load either independent launcher',()=>{
  }
  assert.match(fs.readFileSync('app/unlock.js','utf8'),/location\.replace\(landing\)/);
 });
+
+test('all launchers request a masked password rather than the old key prompt',()=>{
+ for(const p of ['app/index.html','app/ct/index.html','app/obs/index.html']){
+  const h=fs.readFileSync(p,'utf8');
+  assert.match(h,/<input id="key" type="password"/);
+  assert.doesNotMatch(h,/64자리/);
+ }
+});
+test('password envelope opens the same AES key as the Python publisher; rejects wrong password',async()=>{
+ const {webcrypto}=require('node:crypto');
+ const src=fs.readFileSync('app/unlock.js','utf8');
+ const start=src.indexOf('  const WRAP_INFO'),end=src.indexOf('  async function deriveKey',start);
+ assert.ok(start>=0&&end>start);
+ const ctx={TextEncoder,Uint8Array,crypto:webcrypto};
+ vm.createContext(ctx);vm.runInContext(src.slice(start,end)+';globalThis.unwrap=unwrapPassword;',ctx);
+ const e={v:1,kdf:'PBKDF2-SHA256',iterations:600000,salt:'000102030405060708090a0b0c0d0e0f',nonce:'000102030405060708090a0b',wrapped_key:'5d833f34e6e7bb869f193fcd4355fae5c4f11691630a3778e6ace37f50e1079edec31f0a36c4cc8896c236f8cce9a715'};
+ const k=await ctx.unwrap('synthetic-only-password-42',e);
+ assert.equal(k.extractable,false);
+ const ref=await webcrypto.subtle.importKey('raw',Uint8Array.from({length:32},(_,i)=>i),'AES-GCM',false,['encrypt']);
+ const iv=new Uint8Array(12),data=new TextEncoder().encode('synthetic check');
+ const cipher=await webcrypto.subtle.encrypt({name:'AES-GCM',iv},ref,data);
+ assert.equal(new TextDecoder().decode(await webcrypto.subtle.decrypt({name:'AES-GCM',iv},k,cipher)),'synthetic check');
+ await assert.rejects(ctx.unwrap('synthetic-wrong-password',e));
+ await assert.rejects(ctx.unwrap('synthetic-only-password-42',{...e,iterations:1}));
+ await assert.rejects(ctx.unwrap('synthetic-only-password-42',null));
+});

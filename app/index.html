@@ -15,7 +15,7 @@ main{width:min(92vw,440px);padding:28px;border:1px solid #263b52;border-radius:2
 h1{font-size:26px;line-height:1.2;margin:8px 0}
 p{color:#91a6ba;font-size:14px;margin:6px 0 16px}
 label{display:block;font-size:13px;color:#9bb1c8;margin:10px 0 4px}
-textarea{width:100%;min-height:76px;background:#07101a;color:#fff;border:1px solid #30465c;border-radius:12px;padding:12px;font:15px ui-monospace,monospace;word-break:break-all;resize:none}
+input[type=password]{width:100%;min-height:48px;background:#07101a;color:#fff;border:1px solid #30465c;border-radius:12px;padding:12px;font:15px ui-monospace,monospace;word-break:break-all;resize:none}
 button{width:100%;margin-top:14px;padding:14px;border:0;border-radius:12px;background:#2167d5;color:#fff;font:inherit;font-weight:800}
 button.ghost{background:transparent;border:1px solid #30465c;color:#9bb1c8;font-weight:600}
 button:disabled{opacity:.55}
@@ -30,9 +30,9 @@ button:disabled{opacity:.55}
 <div class="eyebrow">PRIVATE · ENCRYPTED · READ ONLY</div>
 <h1>JJOONI Control Tower</h1>
 <section id="unlock" hidden>
-<p>처음 한 번만 전용 보안키(64자리)를 붙여넣으세요. 이 기기에만 꺼낼 수 없는 형태로 저장되고, 다음부터는 기존 컨트롤타워 비밀번호만 입력하면 됩니다.</p>
-<label for="key">전용 보안키</label>
-<textarea id="key" autocomplete="off" autocapitalize="off" spellcheck="false" inputmode="text" placeholder="64자리 보안키 붙여넣기"></textarea>
+<p>기존 컨트롤타워 비밀번호로 이 기기를 등록하세요. 등록한 브라우저에서는 컨트롤타워와 옵저버토리의 기기 승인을 공유합니다.</p>
+<label for="key">비밀번호</label>
+<input id="key" type="password" name="password" autocomplete="current-password" autocapitalize="off" spellcheck="false" enterkeyhint="go" placeholder="컨트롤타워 비밀번호">
 <button id="go" type="button">이 기기 등록하고 열기</button>
 </section>
 <section id="ready" hidden>
