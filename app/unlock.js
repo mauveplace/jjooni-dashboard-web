@@ -53,7 +53,7 @@
     });
   }
 
-  async function deriveKey(text) {
+  async function deriveLegacyKey(text) {
     const clean = text.replace(/\s+/g, '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(clean)) throw Error('FORMAT');
     const raw = new Uint8Array(clean.match(/../g).map(h => parseInt(h, 16)));
@@ -62,11 +62,39 @@
     return crypto.subtle.deriveKey({name: 'HKDF', hash: 'SHA-256', salt: new Uint8Array(0), info: INFO}, base, {name: 'AES-GCM', length: 256}, false, ['decrypt']);
   }
 
+  const RAW = 'https://raw.githubusercontent.com/mauveplace/jjooni-dashboard-web/enc-site/';
+  const WRAP_INFO = new TextEncoder().encode('jjooni-gh-password-wrap-v1');
+  function hexBytes(value, bytes) {
+    if (typeof value !== 'string' || value.length !== bytes*2 || !/^[0-9a-f]+$/.test(value)) throw Error('PASSWORD_ENVELOPE_INVALID');
+    return new Uint8Array(value.match(/../g).map(x => parseInt(x,16)));
+  }
+  async function unwrapPassword(password, e) {
+    if (!e || e.v !== 1 || e.kdf !== 'PBKDF2-SHA256' || e.iterations !== 600000) throw Error('PASSWORD_ENROLLMENT_UNAVAILABLE');
+    const salt=hexBytes(e.salt,16), nonce=hexBytes(e.nonce,12), wrapped=hexBytes(e.wrapped_key,48);
+    const encoded=new TextEncoder().encode(password.trim());
+    if (!encoded.length || encoded.length>1024) throw Error('PASSWORD_FORMAT');
+    try {
+      const base=await crypto.subtle.importKey('raw',encoded,'PBKDF2',false,['deriveKey']);
+      const wrapping=await crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt,iterations:e.iterations},base,{name:'AES-GCM',length:256},false,['decrypt']);
+      const raw=new Uint8Array(await crypto.subtle.decrypt({name:'AES-GCM',iv:nonce,additionalData:WRAP_INFO,tagLength:128},wrapping,wrapped));
+      try{return await crypto.subtle.importKey('raw',raw,{name:'AES-GCM'},false,['decrypt']);}
+      finally{raw.fill(0);}
+    }finally{encoded.fill(0);}
+  }
+  async function deriveKey(text) {
+    // Keep old enrollment credentials working without displaying a key prompt.
+    if (/^[0-9a-f]{64}$/.test(text.replace(/\s+/g,'').toLowerCase())) return deriveLegacyKey(text);
+    const r=await fetch(RAW+'manifest.json?t='+Date.now(),{cache:'no-store',credentials:'omit',referrerPolicy:'no-referrer'});
+    if (!r.ok) throw Error('PASSWORD_ENROLLMENT_UNAVAILABLE');
+    const meta=await r.json();
+    return unwrapPassword(text,meta.password_enrollment);
+  }
   async function register() {
     const btn = $('go'); btn.disabled = true;
     try {
-      const key = await deriveKey($('key').value);
-      $('key').value = '';
+      const entered=$('key').value; $('key').value='';
+      msg('비밀번호 확인 중…');
+      const key = await deriveKey(entered);
       msg('암호화된 화면을 내려받아 확인하는 중… (처음 한 번 약 10MB)');
       const w = await worker();
       await ask(w, 'lock', 5000);
@@ -77,7 +105,7 @@
       location.replace(landing);
     } catch (e) {
       const m = String(e && e.message || e);
-      msg(m === 'FORMAT' ? '보안키는 64자리(0-9, a-f)입니다. 공백 없이 다시 붙여넣으세요.' : /OperationError|decrypt/i.test(m) || (e && e.name === 'OperationError') ? '보안키가 맞지 않습니다.' : '열기 실패: ' + m, 'bad');
+      msg(m === 'PASSWORD_ENROLLMENT_UNAVAILABLE' ? '비밀번호 연결이 아직 준비되지 않았습니다. 기존 등록 정보는 유지됩니다.' : /OperationError|decrypt/i.test(m) || (e && e.name === 'OperationError') ? '비밀번호가 맞지 않습니다.' : m === 'PASSWORD_FORMAT' || m === 'FORMAT' ? '비밀번호를 확인해 주세요.' : '기기 등록 실패. 네트워크를 확인하고 다시 시도하세요.', 'bad');
     } finally { btn.disabled = false; }
   }
 
@@ -93,6 +121,7 @@
   function show(ready) { $('unlock').hidden = ready; $('ready').hidden = !ready; }
 
   $('go').addEventListener('click', register);
+  $('key').addEventListener('keydown',e=>{if(e.key==='Enter'&&!$('go').disabled){e.preventDefault();register();}});
   $('refresh').addEventListener('click', refresh);
   $('lock').addEventListener('click', lock);
 
