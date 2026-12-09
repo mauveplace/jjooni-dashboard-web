@@ -10,7 +10,7 @@
   const msg = (t, cls) => { const m = $('msg'); m.textContent = t; m.className = cls || ''; };
   const INFO = new TextEncoder().encode('jjooni-gh-site-v1');
   // Service worker builds this launcher can drive. Must include app/sw.js VERSION (enforced by tests).
-  const COMPATIBLE_WORKERS = ['gh-site-v2-pwa', 'gh-site-v3-market-recovery'];
+  const COMPATIBLE_WORKERS = ['gh-site-v2-pwa', 'gh-site-v3-market-recovery', 'gh-site-v4-bounded-download'];
 
   function idb() {
     return new Promise((res, rej) => {
@@ -49,7 +49,7 @@
   function ask(w, data, ms) {
     return new Promise((res, rej) => {
       const ch = new MessageChannel();
-      const t = setTimeout(() => rej(Error('TIMEOUT')), ms || 90000);
+      const t = setTimeout(() => rej(Error('TIMEOUT')), ms || 105000);
       ch.port1.onmessage = e => { clearTimeout(t); res(e.data); };
       w.postMessage(data, [ch.port2]);
     });
