@@ -4,7 +4,7 @@ const code=fs.readFileSync('app/sw.js','utf8');
 function load(){
  const handlers={};
  const context={URL,TextEncoder,TextDecoder,Response,Map,Uint8Array,DataView,Date,Promise,console,self:{registration:{scope:base},location:{origin:new URL(base).origin},addEventListener:(k,v)=>handlers[k]=v}};
- vm.createContext(context);vm.runInContext(code+'\n;globalThis.api={appManifest,routeFor,appFor,appURL,serve,setSite:s=>{site=s}};',context);
+ vm.createContext(context);vm.runInContext(code+'\n;globalThis.api={appManifest,routeFor,appFor,appURL,serve,checkUpdate,setSite:s=>{site=s},setPending:s=>{pending=s},setUpdate:f=>{performUpdate=f},state:()=>({site,pending}),reset:()=>{generation++;site=null;pending=null}};',context);
  return context.api;
 }
 const api=load();
@@ -72,3 +72,7 @@ test('password envelope opens the same AES key as the Python publisher; rejects 
  await assert.rejects(ctx.unwrap('synthetic-only-password-42',{...e,iterations:1}));
  await assert.rejects(ctx.unwrap('synthetic-only-password-42',null));
 });
+
+function bundle(values){let size=0;const entries=new Map(),parts=[];for(const [name,value] of Object.entries(values)){const body=new TextEncoder().encode(value),part=new Uint8Array(30+body.length);new DataView(part.buffer).setUint32(0,0x04034b50,true);part.set(body,30);entries.set(name,{off:size,method:0,csize:body.length});parts.push(part);size+=part.length}const buf=new Uint8Array(size);let off=0;for(const p of parts){buf.set(p,off);off+=p.length}return{entries,buf}}
+test('market-only refresh reads the verified pending bundle without switching private/code assets',async()=>{const a=load(),old=bundle({'public-market-daily.json':'old','payload.json':'private-old'}),fresh=bundle({'public-market-daily.json':'new','payload.json':'private-new'});a.setSite(old);let calls=0;a.setUpdate(async()=>{calls++;a.setPending(fresh);return 'UPDATED'});const u=new URL('ct/v/public-market-daily.json?_=1',base),p=new URL('ct/v/payload.json?_=1',base);const rs=await Promise.all([a.serve(u,{mode:'cors'},a.routeFor(u)),a.serve(u,{mode:'cors'},a.routeFor(u))]);assert.equal(calls,1);for(const r of rs)assert.equal(await r.text(),'new');assert.equal(await (await a.serve(p,{mode:'cors'},a.routeFor(p))).text(),'private-old');assert.equal(a.state().site,old);});
+test('market refresh failure does not falsely serve old data as a new response; locked device cannot get pending data',async()=>{const a=load();a.setSite(bundle({'public-market-daily.json':'old'}));let calls=0;a.setUpdate(async()=>{calls++;throw Error('NETWORK')});const u=new URL('ct/v/public-market-daily.json?_=1',base);assert.equal((await a.serve(u,{mode:'cors'},a.routeFor(u))).status,503);assert.equal((await a.serve(u,{mode:'cors'},a.routeFor(u))).status,503);assert.equal(calls,1);a.reset();assert.equal((await a.serve(u,{mode:'cors'},a.routeFor(u))).status,401);});
