@@ -3,7 +3,7 @@
  * non-extractable AES key in IndexedDB and the ciphertext in Cache Storage.
  * Decrypted files exist only in this worker's memory and are served under ./v/. */
 'use strict';
-const VERSION = 'gh-site-v3-market-recovery';
+const VERSION = 'gh-site-v4-bounded-download';
 const RAW = 'https://raw.githubusercontent.com/mauveplace/jjooni-dashboard-web/enc-site/';
 const SCOPE = new URL('./', self.registration.scope).href;
 // The two installed apps have disjoint start URLs/scopes. A single trusted
@@ -120,18 +120,32 @@ function checkUpdate(force) {
   flight.then(()=>{if(updateFlight===flight)updateFlight=null},()=>{if(updateFlight===flight)updateFlight=null});
   return flight;
 }
+// Retry only transport or transient HTTP failures, including body download.
+ // Integrity and authentication are checked outside this helper and never retried.
+async function fetchBounded(url,timeout,read,label,request=fetch) {
+  for(let attempt=0;attempt<2;attempt++){
+    try {
+      const response=await request(url,{cache:'no-store',signal:AbortSignal.timeout(timeout)});
+      if(!response.ok){
+        const err=Error(label+'_HTTP_'+response.status);
+        err.transient=response.status===408||response.status===429||response.status>=500&&response.status<=599;
+        throw err;
+      }
+      return await read(response);
+    } catch(err) {
+      const retry=err?.transient===true||['TypeError','TimeoutError','AbortError'].includes(err?.name);
+      if(attempt||!retry)throw err;
+    }
+  }
+}
 async function performUpdate(now,epoch) {
   const key = await kvGet('key');
   if (!key) return 'LOCKED';
-  const mr=await fetch(RAW+'manifest.json?t='+now,{cache:'no-store',signal:AbortSignal.timeout(10000)});
-  if(!mr.ok)throw Error('MANIFEST_HTTP_'+mr.status);
-  const meta=await mr.json();
+  const meta=await fetchBounded(RAW+'manifest.json?t='+now,10000,r=>r.json(),'MANIFEST');
   if(epoch!==generation)throw Error('SITE_GENERATION_CHANGED');
   if (!/^[0-9a-f]{64}$/.test(meta.sha256 || '')) throw Error('MANIFEST');
   if ((pending || site) && (pending || site).sha === meta.sha256) return 'CURRENT';
-  const r = await fetch(RAW + 'site.bin?s=' + meta.sha256, {cache: 'no-store',signal:AbortSignal.timeout(20000)});
-  if (!r.ok) throw Error('SITE_HTTP_' + r.status);
-  const bin = await r.arrayBuffer();
+  const bin=await fetchBounded(RAW+'site.bin?s='+meta.sha256,30000,r=>r.arrayBuffer(),'SITE');
   if (hex(await crypto.subtle.digest('SHA-256', bin)) !== meta.sha256) throw Error('SITE_SHA');
   const buf = await decryptBin(bin, key);
   const entries = parseZip(buf);
