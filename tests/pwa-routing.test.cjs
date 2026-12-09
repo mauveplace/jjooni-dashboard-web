@@ -3,8 +3,8 @@ const base='https://mauveplace.github.io/jjooni-dashboard-web/app/';
 const code=fs.readFileSync('app/sw.js','utf8');
 function load(){
  const handlers={};
- const context={URL,TextEncoder,TextDecoder,Response,Map,Uint8Array,DataView,Date,Promise,console,self:{registration:{scope:base},location:{origin:new URL(base).origin},addEventListener:(k,v)=>handlers[k]=v}};
- vm.createContext(context);vm.runInContext(code+'\n;globalThis.api={appManifest,routeFor,appFor,appURL,serve,checkUpdate,setSite:s=>{site=s},setPending:s=>{pending=s},setUpdate:f=>{performUpdate=f},state:()=>({site,pending}),reset:()=>{generation++;site=null;pending=null}};',context);
+ const context={AbortSignal,URL,TextEncoder,TextDecoder,Response,Map,Uint8Array,DataView,Date,Promise,console,self:{registration:{scope:base},location:{origin:new URL(base).origin},addEventListener:(k,v)=>handlers[k]=v}};
+ vm.createContext(context);vm.runInContext(code+'\n;globalThis.api={fetchBounded,appManifest,routeFor,appFor,appURL,serve,checkUpdate,setSite:s=>{site=s},setPending:s=>{pending=s},setUpdate:f=>{performUpdate=f},state:()=>({site,pending}),reset:()=>{generation++;site=null;pending=null}};',context);
  return context.api;
 }
 const api=load();
@@ -83,4 +83,15 @@ test('launcher accepts the deployed service worker version (obs/ct launchers mus
  const list=unlock.match(/COMPATIBLE_WORKERS = (\[[^\]]*\])/);
  assert.ok(list,'launcher declares compatible worker versions');
  assert.ok(JSON.parse(list[1].replace(/'/g,'"')).includes(swVersion),'unlock.js must accept sw.js VERSION '+swVersion);
+});
+
+test('encrypted download retries transient body failure once and preserves HTTP denial',async()=>{
+ const a=load();let calls=0;
+ const data=await a.fetchBounded('https://fixture.test',100,r=>r.arrayBuffer(),'SITE',async()=>{
+  calls++;return calls===1?{ok:true,arrayBuffer:async()=>{const e=Error('body timeout');e.name='TimeoutError';throw e}}:new Response('ciphertext');
+ });
+ assert.equal(calls,2);assert.equal(new TextDecoder().decode(data),'ciphertext');
+ calls=0;await assert.rejects(a.fetchBounded('https://fixture.test',100,r=>r.json(),'MANIFEST',async()=>{calls++;return new Response('',{status:403})}),/MANIFEST_HTTP_403/);assert.equal(calls,1);
+ calls=0;await assert.rejects(a.fetchBounded('https://fixture.test',100,r=>r.json(),'MANIFEST',async()=>{calls++;return new Response('',{status:503})}),/MANIFEST_HTTP_503/);assert.equal(calls,2);
+ calls=0;await assert.rejects(a.fetchBounded('https://fixture.test',100,r=>r.json(),'MANIFEST',async()=>{calls++;return new Response('bad json')}));assert.equal(calls,1);
 });
