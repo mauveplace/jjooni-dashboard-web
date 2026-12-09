@@ -9,6 +9,8 @@
   const appName = target === 'obs' ? '옵저버토리' : '컨트롤타워';
   const msg = (t, cls) => { const m = $('msg'); m.textContent = t; m.className = cls || ''; };
   const INFO = new TextEncoder().encode('jjooni-gh-site-v1');
+  // Service worker builds this launcher can drive. Must include app/sw.js VERSION (enforced by tests).
+  const COMPATIBLE_WORKERS = ['gh-site-v2-pwa', 'gh-site-v3-market-recovery'];
 
   function idb() {
     return new Promise((res, rej) => {
@@ -38,7 +40,7 @@
       const w = reg.active;
       if (w?.state === 'activated') {
         const status = await ask(w, 'status', 1500).catch(() => null);
-        if (status?.version === 'gh-site-v2-pwa') return w;
+        if (COMPATIBLE_WORKERS.includes(status?.version)) return w;
       }
       await new Promise(resolve => setTimeout(resolve, 200));
     }
