@@ -34,7 +34,7 @@ jobs:
             done
             worker=$(curl -L --max-time 10 -s -o /tmp/pwa-worker.js -w '%{http_code}' "${base}sw.js?verify=${GITHUB_SHA}-${i}" || true)
             echo "PWA_LIVE worker=$worker"
-            if [ "$ok" = 1 ] && [ "$worker" = 200 ] && grep -q 'gh-site-v2-pwa' /tmp/pwa-worker.js; then echo PWA_LIVE_LAUNCHERS=PASS; exit 0; fi
+            if [ "$ok" = 1 ] && [ "$worker" = 200 ] && grep -q 'gh-site-v3-market-recovery' /tmp/pwa-worker.js; then echo PWA_LIVE_LAUNCHERS=PASS; exit 0; fi
             sleep 10
           done
           echo PWA_LIVE_LAUNCHERS=FAILED
