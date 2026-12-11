@@ -95,3 +95,18 @@ test('encrypted download retries transient body failure once and preserves HTTP 
  calls=0;await assert.rejects(a.fetchBounded('https://fixture.test',100,r=>r.json(),'MANIFEST',async()=>{calls++;return new Response('',{status:503})}),/MANIFEST_HTTP_503/);assert.equal(calls,2);
  calls=0;await assert.rejects(a.fetchBounded('https://fixture.test',100,r=>r.json(),'MANIFEST',async()=>{calls++;return new Response('bad json')}));assert.equal(calls,1);
 });
+
+
+test('registered launcher checks authenticated latest bundle even when a saved screen exists',async()=>{
+ const src=fs.readFileSync('app/unlock.js','utf8');
+ const start=src.indexOf('  async function refreshRegisteredSite'),end=src.indexOf('  async function deriveLegacyKey',start);
+ assert.ok(start>=0&&end>start);const ctx={};vm.createContext(ctx);
+ vm.runInContext(src.slice(start,end)+';globalThis.refresh=refreshRegisteredSite;',ctx);
+ const worker={},calls=[];const send=async(w,cmd)=>{assert.equal(w,worker);calls.push(cmd);return cmd==='status'?{loaded:true}:{ok:true,state:'UPDATED'}};
+ assert.equal((await ctx.refresh(worker,send)).state,'UPDATED');assert.deepEqual(calls,['status','update']);
+ calls.length=0;await ctx.refresh(worker,async(w,cmd)=>{calls.push(cmd);return {ok:true,loaded:false}});assert.deepEqual(calls,['status','reload','update']);
+ const fail=await ctx.refresh(worker,async()=>({ok:false,error:'NETWORK'}));assert.equal(fail.ok,false);
+ await assert.rejects(ctx.refresh(worker,async()=>{throw Error('NETWORK')}));
+ assert.match(src,/const r = await refreshRegisteredSite\(w, ask\);\s*if \(r.ok && r.state !== 'LOCKED'\) \{ location.replace\(landing\); return; \}/);
+ assert.doesNotMatch(src,/let r = await ask\(w, 'reload', 30000\)/);
+});
