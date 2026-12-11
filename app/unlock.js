@@ -55,6 +55,14 @@
     });
   }
 
+  async function refreshRegisteredSite(w, send) {
+    // Load local ciphertext once after worker restart, avoiding repeat downloads.
+    // A successful cached load must NEVER skip the authenticated update check.
+    const status = await send(w, 'status', 5000).catch(() => null);
+    if (!status?.loaded) await send(w, 'reload', 30000).catch(() => null);
+    return send(w, 'update');
+  }
+
   async function deriveLegacyKey(text) {
     const clean = text.replace(/\s+/g, '').toLowerCase();
     if (!/^[0-9a-f]{64}$/.test(clean)) throw Error('FORMAT');
@@ -134,9 +142,14 @@
     if (has && (target !== 'legacy' || !params.has('locked'))) {
       try {
         const w = await worker();
-        let r = await ask(w, 'reload', 30000);
-        if (!r.ok) { msg('최신 화면을 받는 중…'); r = await ask(w, 'update'); }
+        // A cached reload is not a freshness check. Fetch and authenticate
+        // the newest bundle BEFORE navigating; the worker activates pending
+        // content atomically at the next top-level navigation.
+        msg('최신 화면 확인 중…');
+        const r = await refreshRegisteredSite(w, ask);
         if (r.ok && r.state !== 'LOCKED') { location.replace(landing); return; }
+        msg('최신 화면을 받지 못했습니다. 최신 데이터 확인으로 재시도하거나 기존 화면을 열 수 있습니다.', 'bad');
+        return;
       } catch (_) {}
       msg('저장된 화면을 열지 못했습니다. 최신 데이터 확인을 눌러주세요.', 'bad');
     }
